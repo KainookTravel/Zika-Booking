@@ -474,10 +474,11 @@ export default function PaymentScreen() {
     }
   }, [isExpired, isProcessing, alreadySettled]);
 
-  // Block back navigation when processing
+  // Block back navigation while processing, but allow the programmatic
+  // redirect to the booking screen once the payment has succeeded.
   useEffect(() => {
     const unsubscribe = navigation.addListener("beforeRemove", (e) => {
-      if (isProcessing) {
+      if (isProcessing && !paymentSucceededRef.current) {
         e.preventDefault();
       }
     });
