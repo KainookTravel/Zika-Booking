@@ -309,6 +309,7 @@ export default function PaymentScreen() {
   // ── Abandoned-payment cancel ──────────────────────────────────────────────
   const activeStripePaymentIdRef = useRef<string | null>(null);
   const paymentSucceededRef = useRef(false);
+  const cancelRequestedRef = useRef(false);
   const lastCancelledPaymentIdRef = useRef<string | null>(null);
   // ── Diagnostic log capture ────────────────────────────────────────────────
   const capturedPaymentIdRef = useRef<string | undefined>(undefined);
@@ -475,10 +476,11 @@ export default function PaymentScreen() {
   }, [isExpired, isProcessing, alreadySettled]);
 
   // Block back navigation while processing, but allow the programmatic
-  // redirect to the booking screen once the payment has succeeded.
+  // redirect to the booking screen once the payment has succeeded, and the
+  // guest leaving explicitly via the Cancel button.
   useEffect(() => {
     const unsubscribe = navigation.addListener("beforeRemove", (e) => {
-      if (isProcessing && !paymentSucceededRef.current) {
+      if (isProcessing && !paymentSucceededRef.current && !cancelRequestedRef.current) {
         e.preventDefault();
       }
     });
@@ -675,10 +677,13 @@ export default function PaymentScreen() {
   }
 
   // ── Immediate status check (used by polling, AppState resume, and manual button) ──
-  async function checkPaymentStatusNow(isManual = false): Promise<boolean> {
-    const paymentId = view === "tara_waiting"
+  // Polling loops must pass their own paymentId: they run in the closure of the
+  // render that started them, where `view` is still "select", so inferring the id
+  // from `view` would pick up an earlier (e.g. declined) card payment.
+  async function checkPaymentStatusNow(isManual = false, polledPaymentId?: string): Promise<boolean> {
+    const paymentId = polledPaymentId ?? (view === "tara_waiting"
       ? (taraPaymentIdRef.current ?? capturedPaymentIdRef.current)
-      : (activeStripePaymentIdRef.current ?? capturedPaymentIdRef.current);
+      : (activeStripePaymentIdRef.current ?? capturedPaymentIdRef.current));
 
     if (!paymentId || paymentSucceededRef.current) return false;
 
@@ -794,12 +799,12 @@ export default function PaymentScreen() {
     async function poll() {
       if (!taraPollingActiveRef.current) return;
 
-      const isDone = await checkPaymentStatusNow(false);
+      const isDone = await checkPaymentStatusNow(false, paymentId);
       if (isDone || !taraPollingActiveRef.current) return;
 
       if (Date.now() - startTime >= MAX_DURATION) {
         // Run one final verification check before showing failure
-        const finalCheck = await checkPaymentStatusNow(false);
+        const finalCheck = await checkPaymentStatusNow(false, paymentId);
         if (finalCheck || !taraPollingActiveRef.current) return;
 
         payLog("warn", "TARA-POLL", "Timeout reached — showing failure");
@@ -1145,6 +1150,7 @@ export default function PaymentScreen() {
     }
     taraPaymentIdRef.current = null;
     clearPolling();
+    cancelRequestedRef.current = true;
     router.back();
   }
 
